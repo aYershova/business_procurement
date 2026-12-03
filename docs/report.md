@@ -40,10 +40,10 @@
 
 | Таблиця | Призначення в процесі | PK | Кандидатні ключі | FK |
 | --- | --- | --- | --- | --- |
-| supplier | | | | |
-| product | | | | |
-| purchase_order | | | | |
-| po_line | | | | |
+| supplier | Довідник постачальників; неактивним не можна створити новий PO | `supplier_id` | `edrpou` | — |
+| product | Каталог товарів, не привʼязаний до постачальника | `product_id` | `sku` | — |
+| purchase_order | Шапка замовлення: постачальник, дата, статус | `po_id` | `po_number` | `supplier_id - supplier` |
+| po_line | Рядок замовлення: товар, кількість, погоджена ціна | `po_line_id` | — | `po_id - purchase_order`, `product_id - product` |
 | receipt | | | | |
 | receipt_line | | | | |
 | invoice | | | | |
@@ -59,13 +59,17 @@
 
 | № | Правило | Механізм | Перевірка (файл / блок) | Очікувана помилка | Фактичний результат |
 | --- | --- | --- | --- | --- | --- |
-| 1 | | | `sql/03_rules_checks.sql` | | |
-| 2 | | | | | |
-| 3 | | | | | |
+| 1 | Новий PO лише для активного постачальника | Умовний `INSERT … SELECT … WHERE is_active` | `sql/03_rules_checks.sql`, 9а–9б | Неактивний: 0 рядків | Альфа Офіс — PO створено; ФОП Гамма — `INSERT 0 0` |
+| 2 | Кількість і ціна в рядку PO додатні | `CHECK` `po_line_qty_positive`, `po_line_price_positive` | перевірки 7–8 | `violates check constraint` | Обидві спроби відхилено |
+| 3 | Номер PO і ЄДРПОУ унікальні; ЄДРПОУ — 8 цифр | `UNIQUE`, `CHECK` з регулярним виразом | перевірки 1, 2, 4 | `duplicate key` / `violates check constraint` | Усі спроби відхилено |
+| 4 | Статус PO — лише з дозволеного набору | `CHECK` `purchase_order_status_chk` | перевірка 5 | `violates check constraint` | `sent` відхилено |
 
 ## 5. Запуск і порядок файлів
 
-Версія PostgreSQL, як запустити (див. `README.md`), порядок файлів, як скинути дані.
+PostgreSQL 18.6 і pgAdmin 9.17 у Docker Compose; повна інструкція — `README.md`.
+Схема (`sql/01_schema.sql`) і демо-дані (`sql/02_reset.sql`) завантажуються автоматично на порожній базі.
+Решта файлів запускаються вручну в порядку номерів; `02_reset.sql` повертає дані до початкового стану.
+Перевірка відтворюваності: `docker compose down -v`, потім `docker compose up -d --wait db pgadmin`.
 
 ## 6. Демонстрація процесу *(усі; збирає Учасник 3)*
 
