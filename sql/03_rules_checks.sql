@@ -81,6 +81,41 @@ RETURNING po_id, po_number, status;
 -- Етап 2: приймання (Учасник 2)
 -- =====================================================================
 
+\echo '=== Стан ДО перевірок приймання ==='
+SELECT (SELECT COUNT(*) FROM receipt) AS receipts,
+       (SELECT COUNT(*) FROM receipt_line) AS receipt_lines;
+
+-- Створюємо тестовий документ для замовлення №1.
+-- Зберігаємо його ID, щоб використати в обох перевірках.
+BEGIN;
+
+INSERT INTO receipt (po_id, received_date)
+VALUES (1, CURRENT_DATE)
+RETURNING receipt_id AS test_receipt_id
+\gset
+
+\echo '--- 10. Прийнято -1 одиницю. Очікуємо помилку CHECK'
+SAVEPOINT test_accepted_qty;
+
+INSERT INTO receipt_line (receipt_id, po_line_id, accepted_qty, rejected_qty)
+VALUES (:test_receipt_id, 3, -1, 0);
+
+ROLLBACK TO SAVEPOINT test_accepted_qty;
+
+\echo '--- 11. Відхилено -1 одиницю. Очікуємо помилку CHECK'
+SAVEPOINT test_rejected_qty;
+
+INSERT INTO receipt_line (receipt_id, po_line_id, accepted_qty, rejected_qty)
+VALUES (:test_receipt_id, 3, 5, -1);
+
+ROLLBACK TO SAVEPOINT test_rejected_qty;
+
+-- Прибираємо тестовий документ.
+ROLLBACK;
+
+\echo '=== Стан ПІСЛЯ перевірок приймання (має збігатися зі станом ДО) ==='
+SELECT (SELECT COUNT(*) FROM receipt) AS receipts,
+       (SELECT COUNT(*) FROM receipt_line) AS receipt_lines;
 
 
 -- =====================================================================
