@@ -7,12 +7,92 @@
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 
--- 1. Очистити всі таблиці (додати сюди назви, коли з'являться таблиці):
--- TRUNCATE supplier, product, purchase_order, po_line, ... RESTART IDENTITY CASCADE;
+-- 1. Очистити таблиці й скинути лічильники id
+--(Додайте сюди свої таблиці через кому)
+TRUNCATE supplier, product, purchase_order, po_line RESTART IDENTITY CASCADE;
 
 -- 2. Вставити демо-дані в порядку залежностей (спочатку батьківські таблиці):
 -- INSERT INTO supplier (...) VALUES (...);
 
+-- === Етап 1: замовлення ==================================
+
+-- Постачальники (назви й коди ЄДРПОУ вигадані)
+INSERT INTO supplier (edrpou, name, is_active) VALUES
+    ('31732048', 'ТОВ «Альфа Офіс»', true),
+    ('20123316', 'ТОВ «Бета Постач»', true),
+    ('36496156', 'ТОВ «Канцелярія Плюс»', true),
+    ('13240447', 'ТОВ «Принт Сервіс»', true),
+    ('14861116', 'ТОВ «Кава Трейд»', true),
+    ('45962432', 'ТОВ «Чистий Офіс»', true),
+    ('16316960', 'ФОП Гамма', false);  -- більше не співпрацюємо
+
+-- Товари
+INSERT INTO product (sku, name, unit) VALUES
+    ('PAPER-A4', 'Папір A4, 500 арк.', 'пачка'),
+    ('PAPER-A3', 'Папір A3, 500 арк.', 'пачка'),
+    ('PEN-BLUE', 'Ручка синя', 'шт'),
+    ('PEN-BLACK', 'Ручка чорна', 'шт'),
+    ('STAPLER', 'Степлер', 'шт'),
+    ('FOLDER-A4', 'Папка-реєстратор A4', 'шт'),
+    ('TONER-HP', 'Картридж HP 85A', 'шт'),
+    ('TONER-CAN', 'Картридж Canon 725', 'шт'),
+    ('COFFEE-1', 'Кава зернова, 1 кг', 'кг'),
+    ('SUGAR-1', 'Цукор, 1 кг', 'кг'),
+    ('SOAP-5L', 'Рідке мило, 5 л', 'шт'),
+    ('TOWEL-PK', 'Паперові рушники', 'пачка');
+
+-- Замовлення (шапки): постачальника шукаємо за ЄДРПОУ
+INSERT INTO purchase_order (po_number, supplier_id, status, order_date)
+SELECT v.po_number, s.supplier_id, v.status, v.order_date::date
+FROM (VALUES
+    ('PO-1001', '31732048', 'approved', '2026-11-03'),  -- успішний сценарій
+    ('PO-1002', '31732048', 'approved', '2026-11-10'),  -- часткова поставка, брак
+    ('PO-1003', '14861116', 'approved', '2026-11-12'),  -- розходження ціни в рахунку
+    ('PO-1004', '20123316', 'draft', '2026-11-20'),  -- чернетка: приймати не можна
+    ('PO-1005', '36496156', 'approved', '2026-11-14'),
+    ('PO-1006', '13240447', 'approved', '2026-11-17'),
+    ('PO-1007', '45962432', 'approved', '2026-11-21'),
+    ('PO-1008', '36496156', 'closed', '2026-10-06'),  -- завершене
+    ('PO-1009', '20123316', 'cancelled', '2026-10-15'),  -- скасоване
+    ('PO-1010', '16316960', 'closed', '2026-09-02')   -- старе PO неактивного постачальника
+) AS v (po_number, edrpou, status, order_date)
+JOIN supplier s ON s.edrpou = v.edrpou;
+
+-- Рядки замовлень: PO шукаємо за номером, товар - за артикулом
+INSERT INTO po_line (po_id, product_id, ordered_qty, unit_price)
+SELECT po.po_id, p.product_id, v.qty, v.price
+FROM (VALUES
+    ('PO-1001', 'PAPER-A4', 20, 150.00),
+    ('PO-1001', 'PEN-BLUE', 100, 12.00),
+    ('PO-1002', 'STAPLER', 10, 320.00),
+    ('PO-1002', 'TONER-HP', 5, 1850.00),
+    ('PO-1002', 'FOLDER-A4', 30, 85.00),
+    ('PO-1003', 'COFFEE-1', 8, 640.00),
+    ('PO-1003', 'SUGAR-1', 10, 42.50),
+    ('PO-1004', 'PAPER-A4', 50, 145.00),
+    ('PO-1005', 'PEN-BLACK', 200, 11.50),
+    ('PO-1005', 'PAPER-A3', 10, 310.00),
+    ('PO-1005', 'FOLDER-A4', 40, 82.00),
+    ('PO-1006', 'TONER-HP', 4, 1820.00),
+    ('PO-1006', 'TONER-CAN', 6, 1540.00),
+    ('PO-1007', 'SOAP-5L', 12, 265.00),
+    ('PO-1007', 'TOWEL-PK', 60, 38.00),
+    ('PO-1008', 'PAPER-A4', 40, 148.00),
+    ('PO-1008', 'STAPLER', 5, 315.00),
+    ('PO-1009', 'PEN-BLUE', 300, 11.00),
+    ('PO-1010', 'COFFEE-1', 5, 610.00)
+) AS v (po_number, sku, qty, price)
+JOIN purchase_order po ON po.po_number = v.po_number
+JOIN product p ON p.sku = v.sku;
+
+-- === Етап 2: приймання (Учасник 2) ===================================
+
+-- === Етап 3: рахунки й зіставлення (Учасник 3) =======================
+
 COMMIT;
 
-SELECT 'reset complete' AS operation;
+SELECT 'reset complete' AS operation,
+       (SELECT COUNT(*) FROM supplier)       AS suppliers,
+       (SELECT COUNT(*) FROM product)        AS products,
+       (SELECT COUNT(*) FROM purchase_order) AS purchase_orders,
+       (SELECT COUNT(*) FROM po_line)        AS po_lines;
