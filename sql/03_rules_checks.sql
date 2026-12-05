@@ -12,11 +12,14 @@
 -- Перед запуском дані мають бути в початковому стані (02_reset.sql).
 -- =====================================================================
 
-\echo '=== Стан ДО перевірок (очікуємо 7 / 12 / 10 / 19) ==='
+\echo '=== Стан ДО перевірок (очікуємо 7 / 12 / 10 / 19 / 5 / 11 / 0) ==='
 SELECT (SELECT COUNT(*) FROM supplier)       AS suppliers,
        (SELECT COUNT(*) FROM product)        AS products,
        (SELECT COUNT(*) FROM purchase_order) AS purchase_orders,
-       (SELECT COUNT(*) FROM po_line)        AS po_lines;
+       (SELECT COUNT(*) FROM po_line)        AS po_lines,
+       (SELECT COUNT(*) FROM invoice)        AS invoices,
+       (SELECT COUNT(*) FROM invoice_line)   AS invoice_lines,
+       (SELECT COUNT(*) FROM invoice_match)  AS invoice_matches;
 
 
 -- =====================================================================
@@ -121,12 +124,71 @@ SELECT (SELECT COUNT(*) FROM receipt) AS receipts,
 -- =====================================================================
 -- Етап 3: рахунки й зіставлення (Учасник 3)
 -- =====================================================================
+\echo '--- 12. Дубль рахунку - очікуємо помилку invoice_supplier_number_uq'
+INSERT INTO invoice (supplier_id, invoice_number, po_id, invoice_date)
+SELECT supplier_id, invoice_number, po_id, DATE '2026-11-30'
+FROM invoice
+WHERE invoice_number = 'INV-1014';
 
--- Треба буде ще зробити октемий текстовий файл з результатами цих перевірок для наочності 
+\echo '--- 13. Той самий номер від іншого постачальника - очікуємо 1 рядок, потім ROLLBACK'
+BEGIN;
+INSERT INTO invoice (supplier_id, invoice_number, po_id, invoice_date)
+SELECT po.supplier_id, 'INV-1014', po.po_id, DATE '2026-11-30'
+FROM purchase_order po
+WHERE po.po_number = 'PO-1006'
+RETURNING invoice_id, invoice_number, status;
+ROLLBACK;
+
+\echo '--- 14. Невідомий статус рахунку - очікуємо помилку invoice_status_chk'
+INSERT INTO invoice (supplier_id, invoice_number, po_id, invoice_date, status)
+SELECT po.supplier_id, 'INV-TEST-14', po.po_id, DATE '2026-11-30', 'paid'
+FROM purchase_order po
+WHERE po.po_number = 'PO-1007';
+
+\echo '--- 15. Виняток без причини - очікуємо помилку invoice_exception_has_reason'
+INSERT INTO invoice (supplier_id, invoice_number, po_id, invoice_date, status, decided_at)
+SELECT po.supplier_id, 'INV-TEST-15', po.po_id, DATE '2026-11-30', 
+       'exception', TIMESTAMPTZ '2026-11-30 12:00'
+FROM purchase_order po
+WHERE po.po_number = 'PO-1007';
+
+\echo '--- 16. Схвалено без часу рішення - очікуємо помилку invoice_decision_has_time'
+INSERT INTO invoice (supplier_id, invoice_number, po_id, invoice_date, status)
+SELECT po.supplier_id, 'INV-TEST-16', po.po_id, DATE '2026-11-30', 'approved'
+FROM purchase_order po
+WHERE po.po_number = 'PO-1007';
+
+--- Рядок рахунку ------------------------------------------------------
+\echo '--- 17. Кількість 0 - очікуємо помилку invoice_line_qty_positive'
+INSERT INTO invoice_line (invoice_id, po_line_id, billed_qty, unit_price)
+SELECT inv.invoice_id, pl.po_line_id, 0, 1820.00
+FROM invoice inv
+JOIN po_line pl ON pl.po_id = inv.po_id
+JOIN product p ON p.product_id = pl.product_id AND p.sku = 'TONER-HP'
+WHERE inv.invoice_number = 'INV-1124';
+
+\echo '--- 18. Від''ємна ціна - очікуємо помилку invoice_line_price_positive'
+INSERT INTO invoice_line (invoice_id, po_line_id, billed_qty, unit_price)
+SELECT inv.invoice_id, pl.po_line_id, 1, -50.00
+FROM invoice inv
+JOIN po_line pl ON pl.po_id = inv.po_id
+JOIN product p ON p.product_id = pl.product_id AND p.sku = 'TONER-HP'
+WHERE inv.invoice_number = 'INV-1124';
+
+\echo '--- 19. Дубль рядка PO в одному рахунку - очікуємо помилку invoice_line_po_line_uq'
+INSERT INTO invoice_line (invoice_id, po_line_id, billed_qty, unit_price)
+SELECT inv.invoice_id, pl.po_line_id, 1, 1820.00
+FROM invoice inv
+JOIN po_line pl ON pl.po_id = inv.po_id
+JOIN product p ON p.product_id = pl.product_id AND p.sku = 'TONER-HP'
+WHERE inv.invoice_number = 'INV-1124';
 
 -- =====================================================================
-\echo '=== Стан ПІСЛЯ перевірок (має збігатися зі станом ДО: 7 / 12 / 10 / 19) ==='
+\echo '=== Стан ПІСЛЯ перевірок (має збігатися зі станом ДО: 7 / 12 / 10 / 19 / 5 / 11 / 0) ==='
 SELECT (SELECT COUNT(*) FROM supplier)       AS suppliers,
        (SELECT COUNT(*) FROM product)        AS products,
        (SELECT COUNT(*) FROM purchase_order) AS purchase_orders,
-       (SELECT COUNT(*) FROM po_line)        AS po_lines;
+       (SELECT COUNT(*) FROM po_line)        AS po_lines,
+       (SELECT COUNT(*) FROM invoice)        AS invoices,
+       (SELECT COUNT(*) FROM invoice_line)   AS invoice_lines,
+       (SELECT COUNT(*) FROM invoice_match)  AS invoice_matches;
