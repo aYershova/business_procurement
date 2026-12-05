@@ -67,18 +67,24 @@
 | product | Каталог товарів, не привʼязаний до постачальника | `product_id` | `sku` | — |
 | purchase_order | Шапка замовлення: постачальник, дата, статус | `po_id` | `po_number` | `supplier_id - supplier` |
 | po_line | Рядок замовлення: товар, кількість, погоджена ціна | `po_line_id` | — | `po_id - purchase_order`, `product_id - product` |
-| receipt | Документ однієї поставки: фіксує замовлення та дату приймання | `receipt_id` | – | `po_id - purchase_order`|
-| receipt_line | Позиція поставки: скільки одиниць за конкретним рядком замовлення прийняли, скільки відхилили, з якої причини. | `receipt_line`| – | `receipt_id - receipt`, `po_line_id - po_line`|
-| invoice | | | | |
-| invoice_line | | | | |
-| invoice_match | | | | |
+| receipt | Документ однієї поставки: фіксує замовлення та дату приймання | `receipt_id` | — | `po_id - purchase_order` |
+| receipt_line | Позиція поставки: скільки одиниць за конкретним рядком замовлення прийняли, скільки відхилили, з якої причини | `receipt_line_id` | `(receipt_line_id, po_line_id)` — ціль складеного FK | `receipt_id - receipt`, `po_line_id - po_line` |
+| invoice | Рахунок постачальника за одним PO: номер, дата, статус рішення, причина винятку; виправлений рахунок посилається на той, що замінює | `invoice_id` | `(supplier_id, invoice_number)` | `supplier_id - supplier`, `po_id - purchase_order`, `replaces_invoice_id - invoice` (NULL, якщо рахунок не виправлений) |
+| invoice_line | Рядок рахунку: скільки одиниць за рядком PO виставив постачальник і за якою ціною | `invoice_line_id` | `(invoice_id, po_line_id)`; `(invoice_line_id, po_line_id)` — ціль складеного FK | `invoice_id - invoice`, `po_line_id - po_line` |
+| invoice_match | Зіставлення: скільки одиниць рядка рахунку покрито конкретним рядком приймання | `(invoice_line_id, receipt_line_id)` | — | `(invoice_line_id, po_line_id) - invoice_line`, `(receipt_line_id, po_line_id) - receipt_line` |
 
-Рішення щодо нормалізації: чому ціна в рядку PO, чому зіставлення — окрема таблиця,
-які зв'язки необов'язкові (NULL) і чому.
+Рішення щодо нормалізації:
+
+- **Ціна в `po_line`, а не в `product`.** Ціна — це умова конкретного замовлення: той самий товар у різних PO може коштувати по-різному, а зміна ціни в каталозі не має змінювати вже погоджені замовлення. Тому в `product` ціни немає, а `po_line.unit_price` фіксує погоджену ціну.
+- **Ціна в `invoice_line`** — це не дублювання ціни з `po_line`, а ціна, яку заявив постачальник у своєму рахунку. Вона може відрізнятися від погодженої, і саме цю різницю ми перевіряємо при зіставленні, тому зберігаємо обидві.
+- **`invoice_match` — окрема таблиця**, бо зв'язок між рядками рахунку й приймання — багато-до-багатьох: один рядок рахунку може покриватися кількома поставками (часткова поставка), і навпаки. Тому в неї складений первинний ключ.
+- **Спільна колонка `po_line_id` в `invoice_match`** входить в обидва складені FK, тож база сама не дає зіставити рядки різних рядків PO.
+
+<img src="screenshots_member_3/invoices_background.png" width="700" alt="Фонові рахунки: INV-1121 замінює INV-1119">
 
 ## 4. Бізнес-правила 
 
-Щонайменше 3. Для кожного: де забезпечено (CHECK, UNIQUE, FK, тригер або транзакція) і перевірка порушення.
+## 4. Бізнес-правила
 
 | № | Правило | Механізм | Перевірка (файл / блок) | Очікувана помилка | Фактичний результат |
 | --- | --- | --- | --- | --- | --- |
@@ -86,9 +92,18 @@
 | 2 | Кількість і ціна в рядку PO додатні | `CHECK` `po_line_qty_positive`, `po_line_price_positive` | перевірки 7–8 | `violates check constraint` | Обидві спроби відхилено |
 | 3 | Номер PO і ЄДРПОУ унікальні; ЄДРПОУ — 8 цифр | `UNIQUE`, `CHECK` з регулярним виразом | перевірки 1, 2, 4 | `duplicate key` / `violates check constraint` | Усі спроби відхилено |
 | 4 | Статус PO — лише з дозволеного набору | `CHECK` `purchase_order_status_chk` | перевірка 5 | `violates check constraint` | `sent` відхилено |
-| 5 | 	Кількість прийнятого товару має бути не меншою за нуль | `CHECK` `receipt_line_qty_positive` | перевірка 10 | Порушення `CHECK` при `accepted_qty = -1` | відхилено |
-| 6 | 	Кількість відхиленого товару має бути не меншою за нуль | `CHECK` `receipt_line_qty_positive` | перевірка 11 | Порушення `CHECK` при `accepted_qty = -1` | відхилено |
-| 7 | Зіставляються лише рядок рахунку й рядок поставки того самого рядка PO | Складені FK `invoice_match_invoice_line_fk`, `invoice_match_receipt_line_fk` через спільну колонку `po_line_id` | перевірка 20 | `violates foreign key constraint "invoice_match_receipt_line_fk"` | Зіставлення рахунку за ручки з поставкою паперу відхилено; тестову поставку прибрано ROLLBACK |
+| 5 | Кількість прийнятого товару не менша за нуль | `CHECK` `receipt_line_qty_positive` | перевірка 10 | Порушення `CHECK` при `accepted_qty = -1` | Відхилено |
+| 6 | Кількість відхиленого товару не менша за нуль | `CHECK` `receipt_line_qty_nonnegative` | перевірка 11 | Порушення `CHECK` при `rejected_qty = -1` | Відхилено |
+| 7 | Рахунок не реєструється двічі: пара «постачальник + номер» унікальна; той самий номер від іншого постачальника дозволено | `UNIQUE` `invoice_supplier_number_uq` | перевірки 12–13 | 12: `duplicate key`; 13: 1 рядок | 12 відхилено; 13 — рядок створено й скасовано `ROLLBACK` |
+| 8 | Статус рахунку — лише з дозволеного набору | `CHECK` `invoice_status_chk` | перевірка 14 | `violates check constraint` | `paid` відхилено |
+| 9 | Виняток завжди з причиною; рішення (схвалено / виняток) завжди з часом рішення | `CHECK` `invoice_exception_has_reason`, `invoice_decision_has_time` | перевірки 15–16 | `violates check constraint` | Обидві спроби відхилено |
+| 10 | Кількість і ціна в рядку рахунку додатні | `CHECK` `invoice_line_qty_positive`, `invoice_line_price_positive` | перевірки 17–18 | `violates check constraint` | Обидві спроби відхилено |
+| 11 | Рядок PO не повторюється в одному рахунку | `UNIQUE` `invoice_line_po_line_uq` | перевірка 19 | `duplicate key` | Відхилено |
+| 12 | Зіставляються лише рядок рахунку й рядок поставки того самого рядка PO | Складені FK `invoice_match_invoice_line_fk`, `invoice_match_receipt_line_fk` через спільну колонку `po_line_id` | перевірка 20 | `violates foreign key constraint "invoice_match_receipt_line_fk"` | Зіставлення рахунку за ручки з поставкою паперу відхилено; тестову поставку прибрано `ROLLBACK` |
+
+Повний вивід усіх перевірок: `docs/rules_checks_output.txt`.
+
+<img src="screenshots_member_3/rules_checks.png" width="700" alt="Перевірки 12–19: кожна спроба відхилена своїм обмеженням">
 
 ## 5. Запуск і порядок файлів
 
