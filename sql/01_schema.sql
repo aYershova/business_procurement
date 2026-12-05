@@ -131,3 +131,4 @@ CREATE TABLE invoice_match (
 
 
 -- === Фінальні індекси (за результатами 07_indexes.sql) ===============
+CREATE INDEX receipt_line_po_line_idx ON receipt_line (po_line_id);
