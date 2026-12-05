@@ -183,6 +183,33 @@ JOIN po_line pl ON pl.po_id = inv.po_id
 JOIN product p ON p.product_id = pl.product_id AND p.sku = 'TONER-HP'
 WHERE inv.invoice_number = 'INV-1124';
 
+--- Зіставлення ---------------------------------------------------------
+\echo '--- 20. Зіставлення рядків різних рядків PO - очікуємо помилку invoice_match_receipt_line_fk, потім ROLLBACK'
+BEGIN;
+-- тестова поставка №9001 за PO-1005 (існує лише в межах цієї транзакції)
+INSERT INTO receipt (receipt_id, po_id, received_date)
+SELECT 9001, po_id, DATE '2026-11-20'
+FROM purchase_order
+WHERE po_number = 'PO-1005';
+
+-- рядок поставки №9001: прийнято 10 пачок паперу A3
+INSERT INTO receipt_line (receipt_line_id, receipt_id, po_line_id, accepted_qty)
+SELECT 9001, 9001, pl.po_line_id, 10
+FROM po_line pl
+JOIN purchase_order po ON po.po_id = pl.po_id
+JOIN product p ON p.product_id = pl.product_id
+WHERE po.po_number = 'PO-1005' AND p.sku = 'PAPER-A3';
+
+-- рядок рахунку INV-1121 за РУЧКИ намагаємось зіставити з поставкою ПАПЕРУ №9001
+INSERT INTO invoice_match (invoice_line_id, receipt_line_id, po_line_id, matched_qty)
+SELECT il.invoice_line_id, 9001, il.po_line_id, 1
+FROM invoice_line il
+JOIN invoice i ON i.invoice_id = il.invoice_id
+JOIN po_line pl ON pl.po_line_id = il.po_line_id
+JOIN product p ON p.product_id = pl.product_id
+WHERE i.invoice_number = 'INV-1121' AND p.sku = 'PEN-BLACK';
+ROLLBACK;
+
 -- =====================================================================
 \echo '=== Стан ПІСЛЯ перевірок (має збігатися зі станом ДО: 7 / 12 / 10 / 19 / 5 / 11 / 0) ==='
 SELECT (SELECT COUNT(*) FROM supplier)       AS suppliers,
