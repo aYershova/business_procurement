@@ -88,6 +88,7 @@
 | 4 | Статус PO — лише з дозволеного набору | `CHECK` `purchase_order_status_chk` | перевірка 5 | `violates check constraint` | `sent` відхилено |
 | 5 | 	Кількість прийнятого товару має бути не меншою за нуль | `CHECK` `receipt_line_qty_positive` | перевірка 10 | Порушення `CHECK` при `accepted_qty = -1` | відхилено |
 | 6 | 	Кількість відхиленого товару має бути не меншою за нуль | `CHECK` `receipt_line_qty_positive` | перевірка 11 | Порушення `CHECK` при `accepted_qty = -1` | відхилено |
+| 7 | Зіставляються лише рядок рахунку й рядок поставки того самого рядка PO | Складені FK `invoice_match_invoice_line_fk`, `invoice_match_receipt_line_fk` через спільну колонку `po_line_id` | перевірка 20 | `violates foreign key constraint "invoice_match_receipt_line_fk"` | Зіставлення рахунку за ручки з поставкою паперу відхилено; тестову поставку прибрано ROLLBACK |
 
 ## 5. Запуск і порядок файлів
 
