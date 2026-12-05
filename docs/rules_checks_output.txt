@@ -98,6 +98,13 @@ DETAIL:  Failing row contains (13, 3, 14, 1, -50.00).
 --- 19. Дубль рядка PO в одному рахунку - очікуємо помилку invoice_line_po_line_uq
 psql:/project-sql/03_rules_checks.sql:184: ERROR:  duplicate key value violates unique constraint "invoice_line_po_line_uq"
 DETAIL:  Key (invoice_id, po_line_id)=(3, 14) already exists.
+--- 20. Зіставлення рядків різних рядків PO - очікуємо помилку invoice_match_receipt_line_fk, потім ROLLBACK
+BEGIN
+INSERT 0 1
+INSERT 0 1
+psql:/project-sql/03_rules_checks.sql:210: ERROR:  insert or update on table "invoice_match" violates foreign key constraint "invoice_match_receipt_line_fk"
+DETAIL:  Key (receipt_line_id, po_line_id)=(9001, 11) is not present in table "receipt_line".
+ROLLBACK
 === Стан ПІСЛЯ перевірок (має збігатися зі станом ДО: 7 / 12 / 10 / 19 / 5 / 11 / 0) ===
  suppliers | products | purchase_orders | po_lines | invoices | invoice_lines | invoice_matches 
 -----------+----------+-----------------+----------+----------+---------------+-----------------

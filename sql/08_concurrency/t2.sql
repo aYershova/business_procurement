@@ -11,8 +11,8 @@ FOR UPDATE;
 -- 5 означає, скільки прийняли на склад.
 
 -- Крок 4. У другій вкладці спробувати зарахувати 3 одиниці до рахунку B.
-INSERT INTO invoice_match (invoice_line_id, receipt_line_id, matched_qty)
-SELECT il.invoice_line_id, rl.receipt_line_id, il.billed_qty
+INSERT INTO invoice_match (invoice_line_id, receipt_line_id, po_line_id, matched_qty)
+SELECT il.invoice_line_id, rl.receipt_line_id, il.po_line_id, il.billed_qty
 FROM receipt_line AS rl
 JOIN receipt AS r ON r.receipt_id = rl.receipt_id
 JOIN invoice AS i ON i.po_id = r.po_id
