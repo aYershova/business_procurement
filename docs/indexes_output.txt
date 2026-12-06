@@ -1,0 +1,162 @@
+DROP INDEX
+=== 0. Обсяг даних ===
+ purchase_orders | po_lines | receipt_lines | invoices 
+-----------------+----------+---------------+----------
+           20010 |    60019 |         53301 |    17772
+(1 row)
+
+=== Рядок PO для запиту Б, постачальник для запиту А ===
+ b_po_line_id | a_supplier_id 
+--------------+---------------
+        33811 |            13
+(1 row)
+
+=== Б1. План без індексу  ===
+                                                                   QUERY PLAN                                                                    
+-------------------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate  (cost=996.06..996.07 rows=1 width=16) (actual time=1.912..1.915 rows=1.00 loops=1)
+   Buffers: shared hit=151
+   ->  Index Scan using receipt_line_po_line_uq on receipt_line  (cost=0.29..996.06 rows=1 width=8) (actual time=0.920..1.893 rows=1.00 loops=1)
+         Index Cond: (po_line_id = 33811)
+         Index Searches: 1
+         Buffers: shared hit=151
+ Planning:
+   Buffers: shared hit=9
+ Planning Time: 0.219 ms
+ Execution Time: 1.981 ms
+(10 rows)
+
+=== Б1. Результат запиту без індексу ===
+ receipt_lines | accepted | rejected 
+---------------+----------+----------
+             1 |       44 |        0
+(1 row)
+
+=== Б2. Вставка 5000 рядків без індексу (потім ROLLBACK) ===
+BEGIN
+                                                                                  QUERY PLAN                                                                                   
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Insert on receipt_line  (cost=0.29..227.00 rows=0 width=0) (actual time=20.027..20.029 rows=0.00 loops=1)
+   Buffers: shared hit=30157 dirtied=60 written=60
+   ->  Subquery Scan on "*SELECT*"  (cost=0.29..227.00 rows=5000 width=438) (actual time=0.107..3.948 rows=5000.00 loops=1)
+         Buffers: shared hit=5061
+         ->  Limit  (cost=0.29..164.50 rows=5000 width=20) (actual time=0.018..1.663 rows=5000.00 loops=1)
+               Buffers: shared hit=50
+               ->  Index Scan using receipt_line_pkey on receipt_line receipt_line_1  (cost=0.29..1750.81 rows=53301 width=20) (actual time=0.017..1.234 rows=5000.00 loops=1)
+                     Index Searches: 1
+                     Buffers: shared hit=50
+ Planning:
+   Buffers: shared hit=3
+ Planning Time: 0.121 ms
+ Trigger for constraint receipt_line_receipt_id_fkey: time=28.041 calls=5000
+ Trigger for constraint receipt_line_po_line_id_fkey: time=28.577 calls=5000
+ Execution Time: 77.412 ms
+(15 rows)
+
+ROLLBACK
+CREATE INDEX
+ANALYZE
+=== Б3. План з індексом ===
+                                                                   QUERY PLAN                                                                   
+------------------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate  (cost=8.31..8.32 rows=1 width=16) (actual time=0.229..0.231 rows=1.00 loops=1)
+   Buffers: shared hit=1 read=2
+   ->  Index Scan using receipt_line_po_line_idx on receipt_line  (cost=0.29..8.31 rows=1 width=8) (actual time=0.216..0.218 rows=1.00 loops=1)
+         Index Cond: (po_line_id = 33811)
+         Index Searches: 1
+         Buffers: shared hit=1 read=2
+ Planning:
+   Buffers: shared hit=36 read=1
+ Planning Time: 1.074 ms
+ Execution Time: 0.271 ms
+(10 rows)
+
+=== Б3. План з індексом (повторно) ===
+                                                                   QUERY PLAN                                                                   
+------------------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate  (cost=8.31..8.32 rows=1 width=16) (actual time=0.041..0.042 rows=1.00 loops=1)
+   Buffers: shared hit=3
+   ->  Index Scan using receipt_line_po_line_idx on receipt_line  (cost=0.29..8.31 rows=1 width=8) (actual time=0.028..0.030 rows=1.00 loops=1)
+         Index Cond: (po_line_id = 33811)
+         Index Searches: 1
+         Buffers: shared hit=3
+ Planning Time: 0.278 ms
+ Execution Time: 0.079 ms
+(8 rows)
+
+=== Б3. Результат запиту з індексом ===
+ receipt_lines | accepted | rejected 
+---------------+----------+----------
+             1 |       44 |        0
+(1 row)
+
+=== Б4. Вставка 5000 рядків з індексом (потім ROLLBACK) ===
+BEGIN
+                                                                                  QUERY PLAN                                                                                   
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Insert on receipt_line  (cost=0.29..235.26 rows=0 width=0) (actual time=30.177..30.179 rows=0.00 loops=1)
+   Buffers: shared hit=40154 read=15 dirtied=88 written=72
+   ->  Subquery Scan on "*SELECT*"  (cost=0.29..235.26 rows=5000 width=438) (actual time=0.028..4.715 rows=5000.00 loops=1)
+         Buffers: shared hit=5050
+         ->  Limit  (cost=0.29..172.76 rows=5000 width=20) (actual time=0.019..2.094 rows=5000.00 loops=1)
+               Buffers: shared hit=50
+               ->  Index Scan using receipt_line_pkey on receipt_line receipt_line_1  (cost=0.29..1838.81 rows=53301 width=20) (actual time=0.017..1.515 rows=5000.00 loops=1)
+                     Index Searches: 1
+                     Buffers: shared hit=50
+ Planning:
+   Buffers: shared hit=5
+ Planning Time: 0.164 ms
+ Trigger for constraint receipt_line_receipt_id_fkey: time=33.417 calls=5000
+ Trigger for constraint receipt_line_po_line_id_fkey: time=33.176 calls=5000
+ Execution Time: 97.584 ms
+(15 rows)
+
+ROLLBACK
+=== Б5. Розмір таблиці та індексу ===
+ table_size | index_size 
+------------+------------
+ 3360 kB    | 1296 kB
+(1 row)
+
+=== А1. План ===
+                                                               QUERY PLAN                                                               
+----------------------------------------------------------------------------------------------------------------------------------------
+ Bitmap Heap Scan on invoice  (cost=4.98..168.92 rows=7 width=18) (actual time=0.066..0.318 rows=11.00 loops=1)
+   Recheck Cond: (supplier_id = 13)
+   Filter: ((status)::text = 'registered'::text)
+   Rows Removed by Filter: 81
+   Heap Blocks: exact=92
+   Buffers: shared hit=94
+   ->  Bitmap Index Scan on invoice_supplier_number_uq  (cost=0.00..4.98 rows=92 width=0) (actual time=0.029..0.030 rows=92.00 loops=1)
+         Index Cond: (supplier_id = 13)
+         Index Searches: 1
+         Buffers: shared hit=2
+ Planning:
+   Buffers: shared hit=9
+ Planning Time: 0.289 ms
+ Execution Time: 0.349 ms
+(14 rows)
+
+=== А1. План (повторно) ===
+                                                               QUERY PLAN                                                               
+----------------------------------------------------------------------------------------------------------------------------------------
+ Bitmap Heap Scan on invoice  (cost=4.98..168.92 rows=7 width=18) (actual time=0.069..0.212 rows=11.00 loops=1)
+   Recheck Cond: (supplier_id = 13)
+   Filter: ((status)::text = 'registered'::text)
+   Rows Removed by Filter: 81
+   Heap Blocks: exact=92
+   Buffers: shared hit=94
+   ->  Bitmap Index Scan on invoice_supplier_number_uq  (cost=0.00..4.98 rows=92 width=0) (actual time=0.028..0.029 rows=92.00 loops=1)
+         Index Cond: (supplier_id = 13)
+         Index Searches: 1
+         Buffers: shared hit=2
+ Planning Time: 0.204 ms
+ Execution Time: 0.243 ms
+(12 rows)
+
+=== А1. Результат: усього рахунків постачальника і скільки чекають перевірки ===
+ all_invoices | registered 
+--------------+------------
+           92 |         11
+(1 row)
+

@@ -68,6 +68,7 @@ CREATE TABLE receipt_line (
     accepted_qty integer NOT NULL,
     rejected_qty integer NOT NULL DEFAULT 0,
     reject_reason varchar(200),
+
     CONSTRAINT receipt_line_accepted_qty_nonnegative
         CHECK (accepted_qty >= 0),
     CONSTRAINT receipt_line_rejected_qty_nonnegative
@@ -75,7 +76,9 @@ CREATE TABLE receipt_line (
     CONSTRAINT receipt_line_has_units
         CHECK (accepted_qty > 0 OR rejected_qty > 0),
     CONSTRAINT receipt_line_rejection_has_reason
-        CHECK (rejected_qty = 0 OR NULLIF(BTRIM(reject_reason), '') IS NOT NULL)
+        CHECK (rejected_qty = 0 OR NULLIF(BTRIM(reject_reason), '') IS NOT NULL),
+    CONSTRAINT receipt_line_po_line_uq
+        UNIQUE (receipt_line_id, po_line_id)
 );
 
 
@@ -111,13 +114,19 @@ CREATE TABLE invoice_line (
     CONSTRAINT invoice_line_qty_positive CHECK (billed_qty > 0),
     CONSTRAINT invoice_line_price_positive CHECK (unit_price > 0),
     -- один рядок PO — не більше одного разу в одному рахунку
-    CONSTRAINT invoice_line_po_line_uq UNIQUE (invoice_id, po_line_id)
+    CONSTRAINT invoice_line_po_line_uq UNIQUE (invoice_id, po_line_id),
+    CONSTRAINT invoice_line_id_po_line_uq UNIQUE (invoice_line_id, po_line_id)
 );
 -- Зіставлення:
 CREATE TABLE invoice_match (
-    invoice_line_id integer NOT NULL REFERENCES invoice_line (invoice_line_id),
-    receipt_line_id integer NOT NULL REFERENCES receipt_line (receipt_line_id),
+    invoice_line_id integer NOT NULL,
+    receipt_line_id integer NOT NULL,
+    po_line_id      integer NOT NULL,
     matched_qty integer NOT NULL,
+    CONSTRAINT invoice_match_invoice_line_fk FOREIGN KEY (invoice_line_id, po_line_id)
+        REFERENCES invoice_line (invoice_line_id, po_line_id),
+    CONSTRAINT invoice_match_receipt_line_fk FOREIGN KEY (receipt_line_id, po_line_id)
+        REFERENCES receipt_line (receipt_line_id, po_line_id),
     CONSTRAINT invoice_match_pk PRIMARY KEY (invoice_line_id, receipt_line_id),
     CONSTRAINT invoice_match_qty_positive CHECK (matched_qty > 0)
 );
@@ -128,3 +137,4 @@ CREATE TABLE invoice_match (
 
 
 -- === Фінальні індекси (за результатами 07_indexes.sql) ===============
+CREATE INDEX receipt_line_po_line_idx ON receipt_line (po_line_id);

@@ -151,8 +151,8 @@ JOIN po_line pl  ON pl.po_id = inv.po_id
 JOIN product p   ON p.product_id = pl.product_id AND p.sku = v.sku;
 
 -- Зіставлення для схвалених рахунків
-INSERT INTO invoice_match (invoice_line_id, receipt_line_id, matched_qty)
-SELECT inv_line.invoice_line_id, rcpt_line.receipt_line_id, inv_line.billed_qty
+INSERT INTO invoice_match (invoice_line_id, receipt_line_id, po_line_id, matched_qty)
+SELECT inv_line.invoice_line_id, rcpt_line.receipt_line_id, inv_line.po_line_id, inv_line.billed_qty
 FROM invoice inv
 JOIN invoice_line inv_line  ON inv_line.invoice_id = inv.invoice_id
 JOIN receipt_line rcpt_line ON rcpt_line.po_line_id = inv_line.po_line_id

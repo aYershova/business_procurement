@@ -1,0 +1,113 @@
+=== Стан ДО перевірок (очікуємо 7 / 12 / 10 / 19 / 5 / 11 / 0) ===
+ suppliers | products | purchase_orders | po_lines | invoices | invoice_lines | invoice_matches 
+-----------+----------+-----------------+----------+----------+---------------+-----------------
+         7 |       12 |              10 |       19 |        5 |            11 |               0
+(1 row)
+
+--- 1. Дубль ЄДРПОУ - очікуємо помилку supplier_edrpou_uq
+psql:/project-sql/03_rules_checks.sql:32: ERROR:  duplicate key value violates unique constraint "supplier_edrpou_uq"
+DETAIL:  Key (edrpou)=(31732048) already exists.
+--- 2. ЄДРПОУ не з 8 цифр - очікуємо помилку supplier_edrpou_format
+psql:/project-sql/03_rules_checks.sql:35: ERROR:  new row for relation "supplier" violates check constraint "supplier_edrpou_format"
+DETAIL:  Failing row contains (9, 12AB, Неправильний код, t).
+--- 3. Порожня одиниця виміру - очікуємо помилку product_unit_not_blank
+psql:/project-sql/03_rules_checks.sql:40: ERROR:  new row for relation "product" violates check constraint "product_unit_not_blank"
+DETAIL:  Failing row contains (13, EMPTY-UNIT, Без одиниці,    ).
+--- 4. Дубль номера PO - очікуємо помилку purchase_order_number_uq
+psql:/project-sql/03_rules_checks.sql:45: ERROR:  duplicate key value violates unique constraint "purchase_order_number_uq"
+DETAIL:  Key (po_number)=(PO-1001) already exists.
+--- 5. Невідомий статус PO - очікуємо помилку purchase_order_status_chk
+psql:/project-sql/03_rules_checks.sql:48: ERROR:  new row for relation "purchase_order" violates check constraint "purchase_order_status_chk"
+DETAIL:  Failing row contains (12, PO-2001, 1, sent, 2026-12-06).
+--- 6. Неіснуючий постачальник - очікуємо помилку purchase_order_supplier_id_fkey
+psql:/project-sql/03_rules_checks.sql:51: ERROR:  insert or update on table "purchase_order" violates foreign key constraint "purchase_order_supplier_id_fkey"
+DETAIL:  Key (supplier_id)=(999) is not present in table "supplier".
+--- 7. Кількість 0 - очікуємо помилку po_line_qty_positive
+psql:/project-sql/03_rules_checks.sql:56: ERROR:  new row for relation "po_line" violates check constraint "po_line_qty_positive"
+DETAIL:  Failing row contains (20, 1, 1, 0, 150.00).
+--- 8. Від'ємна ціна - очікуємо помилку po_line_price_positive
+psql:/project-sql/03_rules_checks.sql:59: ERROR:  new row for relation "po_line" violates check constraint "po_line_price_positive"
+DETAIL:  Failing row contains (21, 1, 1, 5, -10.00).
+--- 9а. Активний постачальник (Альфа Офіс) - очікуємо 1 рядок; потім ROLLBACK
+BEGIN
+ po_id | po_number | status 
+-------+-----------+--------
+    14 | PO-2004   | draft
+(1 row)
+
+INSERT 0 1
+ROLLBACK
+--- 9б. Неактивний постачальник (ФОП Гамма) - очікуємо 0 рядків, PO не створено
+ po_id | po_number | status 
+-------+-----------+--------
+(0 rows)
+
+INSERT 0 0
+=== Стан ДО перевірок приймання ===
+ receipts | receipt_lines 
+----------+---------------
+        0 |             0
+(1 row)
+
+BEGIN
+INSERT 0 1
+--- 10. Прийнято -1 одиницю. Очікуємо помилку CHECK
+SAVEPOINT
+psql:/project-sql/03_rules_checks.sql:104: ERROR:  new row for relation "receipt_line" violates check constraint "receipt_line_qty_positive"
+DETAIL:  Failing row contains (1, 1, 3, -1, 0, null).
+ROLLBACK
+--- 11. Відхилено -1 одиницю. Очікуємо помилку CHECK
+SAVEPOINT
+psql:/project-sql/03_rules_checks.sql:112: ERROR:  new row for relation "receipt_line" violates check constraint "receipt_line_qty_nonnegative"
+DETAIL:  Failing row contains (2, 1, 3, 5, -1, null).
+ROLLBACK
+ROLLBACK
+=== Стан ПІСЛЯ перевірок приймання (має збігатися зі станом ДО) ===
+ receipts | receipt_lines 
+----------+---------------
+        0 |             0
+(1 row)
+
+--- 12. Дубль рахунку - очікуємо помилку invoice_supplier_number_uq
+psql:/project-sql/03_rules_checks.sql:131: ERROR:  duplicate key value violates unique constraint "invoice_supplier_number_uq"
+DETAIL:  Key (supplier_id, invoice_number)=(3, INV-1014) already exists.
+--- 13. Той самий номер від іншого постачальника - очікуємо 1 рядок, потім ROLLBACK
+BEGIN
+ invoice_id | invoice_number |   status   
+------------+----------------+------------
+          7 | INV-1014       | registered
+(1 row)
+
+INSERT 0 1
+ROLLBACK
+--- 14. Невідомий статус рахунку - очікуємо помилку invoice_status_chk
+psql:/project-sql/03_rules_checks.sql:146: ERROR:  new row for relation "invoice" violates check constraint "invoice_status_chk"
+DETAIL:  Failing row contains (8, 6, INV-TEST-14, 9, 2026-11-30, null, paid, null, null).
+--- 15. Виняток без причини - очікуємо помилку invoice_exception_has_reason
+psql:/project-sql/03_rules_checks.sql:153: ERROR:  new row for relation "invoice" violates check constraint "invoice_exception_has_reason"
+DETAIL:  Failing row contains (9, 6, INV-TEST-15, 9, 2026-11-30, null, exception, null, 2026-11-30 12:00:00+00).
+--- 16. Схвалено без часу рішення - очікуємо помилку invoice_decision_has_time
+psql:/project-sql/03_rules_checks.sql:159: ERROR:  new row for relation "invoice" violates check constraint "invoice_decision_has_time"
+DETAIL:  Failing row contains (10, 6, INV-TEST-16, 9, 2026-11-30, null, approved, null, null).
+--- 17. Кількість 0 - очікуємо помилку invoice_line_qty_positive
+psql:/project-sql/03_rules_checks.sql:168: ERROR:  new row for relation "invoice_line" violates check constraint "invoice_line_qty_positive"
+DETAIL:  Failing row contains (12, 3, 14, 0, 1820.00).
+--- 18. Від'ємна ціна - очікуємо помилку invoice_line_price_positive
+psql:/project-sql/03_rules_checks.sql:176: ERROR:  new row for relation "invoice_line" violates check constraint "invoice_line_price_positive"
+DETAIL:  Failing row contains (13, 3, 14, 1, -50.00).
+--- 19. Дубль рядка PO в одному рахунку - очікуємо помилку invoice_line_po_line_uq
+psql:/project-sql/03_rules_checks.sql:184: ERROR:  duplicate key value violates unique constraint "invoice_line_po_line_uq"
+DETAIL:  Key (invoice_id, po_line_id)=(3, 14) already exists.
+--- 20. Зіставлення рядків різних рядків PO - очікуємо помилку invoice_match_receipt_line_fk, потім ROLLBACK
+BEGIN
+INSERT 0 1
+INSERT 0 1
+psql:/project-sql/03_rules_checks.sql:210: ERROR:  insert or update on table "invoice_match" violates foreign key constraint "invoice_match_receipt_line_fk"
+DETAIL:  Key (receipt_line_id, po_line_id)=(9001, 11) is not present in table "receipt_line".
+ROLLBACK
+=== Стан ПІСЛЯ перевірок (має збігатися зі станом ДО: 7 / 12 / 10 / 19 / 5 / 11 / 0) ===
+ suppliers | products | purchase_orders | po_lines | invoices | invoice_lines | invoice_matches 
+-----------+----------+-----------------+----------+----------+---------------+-----------------
+         7 |       12 |              10 |       19 |        5 |            11 |               0
+(1 row)
+
