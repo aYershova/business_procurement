@@ -240,6 +240,86 @@ JOIN product p ON p.product_id = pl.product_id
 WHERE i.invoice_number = 'INV-1121' AND p.sku = 'PEN-BLACK';
 ROLLBACK;
 
+-- Кількість у зіставленні: процедура match_invoice_line.sql 
+\echo '=== Підготовка 23–26: тестове приймання за PO-1006 і тестовий рахунок (усе скасується ROLLBACK) ==='
+BEGIN;
+
+INSERT INTO receipt (po_id, received_date)
+SELECT po_id, DATE '2026-11-22'
+FROM purchase_order
+WHERE po_number = 'PO-1006'
+RETURNING receipt_id AS t_receipt_id
+\gset
+
+INSERT INTO receipt_line (receipt_id, po_line_id, accepted_qty, rejected_qty, reject_reason)
+SELECT :t_receipt_id, pl.po_line_id, v.accepted_qty, v.rejected_qty, v.reject_reason
+FROM (VALUES
+     ('TONER-HP', 3, 1, 'Пошкоджено при доставці'),
+     ('TONER-CAN', 6, 0, NULL)
+) AS v(sku, accepted_qty, rejected_qty, reject_reason)
+JOIN purchase_order po ON po.po_number = 'PO-1006'
+JOIN po_line pl ON pl.po_id = po.po_id
+JOIN product p ON p.product_id = pl.product_id AND p.sku = v.sku;
+
+INSERT INTO invoice (supplier_id, invoice_number, po_id, invoice_date)
+SELECT supplier_id, 'INV-TEST-25', po_id, DATE '2026-11-25'
+FROM purchase_order
+WHERE po_number = 'PO-1006';
+
+INSERT INTO invoice_line (invoice_id, po_line_id, billed_qty, unit_price)
+SELECT inv.invoice_id, pl.po_line_id, 2, 1540.00
+FROM invoice inv
+JOIN po_line pl ON pl.po_id = inv.po_id
+JOIN product p ON p.product_id = pl.product_id AND p.sku = 'TONER-CAN'
+WHERE inv.invoice_number = 'INV-TEST-25';
+
+--- id потрібних рядків
+SELECT
+      (SELECT il.invoice_line_id FROM invoice_line il
+     JOIN invoice inv ON inv.invoice_id = il.invoice_id
+     JOIN po_line pl  ON pl.po_line_id = il.po_line_id
+     JOIN product p   ON p.product_id = pl.product_id
+     WHERE inv.invoice_number = 'INV-1124' AND p.sku = 'TONER-HP')    AS inv_hp,
+    (SELECT il.invoice_line_id FROM invoice_line il
+     JOIN invoice inv ON inv.invoice_id = il.invoice_id
+     JOIN po_line pl  ON pl.po_line_id = il.po_line_id
+     JOIN product p   ON p.product_id = pl.product_id
+     WHERE inv.invoice_number = 'INV-TEST-25' AND p.sku = 'TONER-CAN') AS inv_test_can,
+    (SELECT rl.receipt_line_id FROM receipt_line rl
+     JOIN po_line pl ON pl.po_line_id = rl.po_line_id
+     JOIN product p  ON p.product_id = pl.product_id
+     WHERE rl.receipt_id = :t_receipt_id AND p.sku = 'TONER-HP')       AS rcpt_hp,
+    (SELECT rl.receipt_line_id FROM receipt_line rl
+     JOIN po_line pl ON pl.po_line_id = rl.po_line_id
+     JOIN product p  ON p.product_id = pl.product_id
+     WHERE rl.receipt_id = :t_receipt_id AND p.sku = 'TONER-CAN')      AS rcpt_can
+\gset
+
+\echo '--- 23. Зіставити 4 шт, а прийнято лише 3 - очікуємо 0 рядків'
+\set m_invoice_line :inv_hp
+\set m_receipt_line :rcpt_hp
+\set m_qty 4
+\ir match_invoice_line.sql
+
+\echo '--- 24. Зіставити 3 шт - вміщається в обидва залишки, очікуємо 1 рядок'
+\set m_qty 3
+\ir match_invoice_line.sql
+
+\echo '--- 25. Зіставити 3 шт, а виставлено лише 2 - очікуємо 0 рядків'
+\set m_invoice_line :inv_test_can
+\set m_receipt_line :rcpt_can
+\set m_qty 3
+\ir match_invoice_line.sql
+
+\echo '--- 26. Ще 1 шт до INV-1124 HP: прийняте вже зіставлене повністю - очікуємо 0 рядків'
+\set m_invoice_line :inv_hp
+\set m_receipt_line :rcpt_hp
+\set m_qty 1
+\ir match_invoice_line.sql
+
+ROLLBACK;
+
+
 -- =====================================================================
 \echo '=== Стан ПІСЛЯ перевірок (має збігатися зі станом ДО: 7 / 12 / 10 / 19 / 5 / 11 / 6) ==='
 SELECT (SELECT COUNT(*) FROM supplier)       AS suppliers,
