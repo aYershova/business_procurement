@@ -1,87 +1,88 @@
 # Business procurement: receipt and invoice matching
- 
+
 Фінальний командний проєкт з курсу Databases (KSE), тема 10.
 Процес three-way matching: замовлення (PO) - приймання товару - рахунок постачальника - зіставлення - рішення «схвалено до оплати» або «виняток».
- 
-| | |
-| --- | --- |
-| Команда | Марія Боднарчук, Анастасія Єршова, Єлизавета Горбенко |
-| Практична група | 3 |
-| СУБД | PostgreSQL 18.6, pgAdmin 9.17 (Docker Compose) |
- 
+
+|                 |                                                       |
+| --------------- | ----------------------------------------------------- |
+| Команда         | Марія Боднарчук, Анастасія Єршова, Єлизавета Горбенко |
+| Практична група | 3                                                     |
+| СУБД            | PostgreSQL 18.6, pgAdmin 9.17 (Docker Compose)        |
+
 ## Перший запуск
- 
+
 Потрібні Git і Docker Desktop (запущений). У папці з `compose.yaml`:
- 
+
 ```sh
 cp .env.example .env
 docker compose up -d --wait db pgadmin
 docker compose exec -T db psql -X -U student -d procurement -v ON_ERROR_STOP=1 -f /project-sql/health.sql
 ```
- 
+
 Перший старт створює таблиці (`sql/01_schema.sql`) і завантажує демо-дані (`sql/02_reset.sql`).
 Наступні старти зберігають базу.
- 
+
 ## Підключення
- 
+
 pgAdmin: `http://127.0.0.1:55053`
- 
+
 - Email: `student@course.local`
 - Password: `procurement-pgadmin-password`
 - Сервер: **Procurement PostgreSQL**, пароль бази: `procurement-local-password`
 
 DBeaver / DataGrip: host `127.0.0.1`, port `55435`, database `procurement`, user `student`,
 password `procurement-local-password`.
- 
+
 ## Запуск SQL-файлів
- 
+
 ```sh
 docker compose exec -T db psql -X -U student -d procurement -f /project-sql/<файл>.sql
 ```
- 
-| Файл | Зміст | Відповідальний |
-| --- | --- | --- |
-| `01_schema.sql` | Таблиці, ключі, обмеження, фінальні індекси (автоматично на старті) | усі |
-| `02_reset.sql` | Демо-дані (автоматично на старті; вручну — скидання даних) | усі |
-| `02b_generate.sql` | Генератор об'ємних даних для експерименту з індексами | Анастасія |
-| `03_rules_checks.sql` | Порушення кожного бізнес-правила й очікувана помилка | усі |
-| `04_process.sql` | Успішний сценарій і помилкові випадки | усі |
-| `05_queries.sql` | Бізнес-запити | Марія |
-| `06_transaction.sql` | Транзакція: COMMIT і ROLLBACK | Єлизавета |
-| `07_indexes.sql` | Плани запитів і експеримент з індексом | Анастасія |
-| `08_concurrency/t1.sql`, `t2.sql` | Кроки двох сесій T1 і T2 (вручну у двох вікнах) | Єлизавета |
-| `health.sql` | Перевірка підключення й кількості рядків | — |
- 
+
+| Файл                              | Зміст                                                                                           | Відповідальний |
+| --------------------------------- | ----------------------------------------------------------------------------------------------- | -------------- |
+| `01_schema.sql`                   | Таблиці, ключі, обмеження, фінальні індекси (автоматично на старті)                             | усі            |
+| `02_reset.sql`                    | Демо-дані (автоматично на старті; вручну — скидання даних)                                      | усі            |
+| `02b_generate.sql`                | Генератор об'ємних даних для експерименту з індексами                                           | Анастасія      |
+| `03_rules_checks.sql`             | Порушення кожного бізнес-правила й очікувана помилка                                            | усі            |
+| `04_process.sql`                  | Успішний сценарій і помилкові випадки                                                           | усі            |
+| `05_queries.sql`                  | Бізнес-запити                                                                                   | Марія          |
+| `06_transaction.sql`              | Транзакція: COMMIT і ROLLBACK                                                                   | Єлизавета      |
+| `07_indexes.sql`                  | Плани запитів і експеримент з індексом                                                          | Анастасія      |
+| `08_concurrency/t1.sql`, `t2.sql` | Кроки двох сесій T1 і T2 (вручну у двох вікнах)                                                 | Єлизавета      |
+| `health.sql`                      | Перевірка підключення й кількості рядків                                                        | —              |
+| `match_invoice_line.sql`          | Процедура зіставлення рядка рахунку з рядком приймання (викликається з `03` і `04` через `\ir`) | Анастасія      |
+
 Файли 03, 04 і 06 містять навмисні помилки, тому запускаються без `-v ON_ERROR_STOP=1`.
 Щоб помилки й підписи йшли в правильному порядку, запускайте їх так:
- 
+
     docker compose exec -T db sh -c "psql -X -U student -d procurement -f /project-sql/03_rules_checks.sql 2>&1"
- 
+
 ## Скидання, зупинка, повне перестворення
- 
+
 Повернути демо-дані до початкового стану (схема не змінюється):
- 
+
 ```sh
 docker compose exec -T db psql -X -U student -d procurement -v ON_ERROR_STOP=1 -f /project-sql/02_reset.sql
 ```
- 
+
 Зупинити зі збереженням даних:
- 
+
 ```sh
 docker compose stop
 ```
- 
+
 Після змін у `01_schema.sql` — повне перестворення бази:
- 
+
 ```sh
 docker compose down -v
 docker compose up -d --wait db pgadmin
 ```
- 
+
 `down -v` видаляє контейнери разом з даними; init-файли виконуються лише на порожній базі.
- 
+
 ## Як додати свій етап
- 
+
 1. `git pull` — отримати останню версію.
 2. `sql/01_schema.sql` — свої таблиці у своїй секції. Правила стилю: PK `<таблиця>_id`
    (`GENERATED BY DEFAULT AS IDENTITY`), FK називається як PK, на який посилається,
@@ -93,17 +94,18 @@ docker compose up -d --wait db pgadmin
 4. `sql/03_rules_checks.sql` — перевірки своїх правил у своїй секції + оновити підрахунки ДО/ПІСЛЯ.
 5. `sql/health.sql` — додати підрахунок своїх таблиць.
 6. Перевірити з нуля:
+
 ```sh
 docker compose down -v
 docker compose up -d --wait db pgadmin
 docker compose exec -T db sh -c "psql -X -U student -d procurement -f /project-sql/03_rules_checks.sql 2>&1"
 ```
- 
+
 7. Оновити свій рядок у `docs/CONTRIBUTIONS.md` і, якщо використовували AI, `docs/AI_DISCLOSURE.md`.
 8. `git add`, `git commit`, `git push`.
 
 ## Документи
- 
+
 - `docs/report.md` — звіт
 - `docs/er-diagram.png` — ER-діаграма
 - `docs/CONTRIBUTIONS.md` — таблиця внесків

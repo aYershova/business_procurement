@@ -28,7 +28,161 @@ INSERT 0 2
 === 2.2 Стан ПІСЛЯ: прийнято 30 пачок паперу і 50 ручок, браку немає ===
  po_number | receipt_id |   sku    | ordered_qty | accepted_qty | rejected_qty 
 -----------+------------+----------+-------------+--------------+--------------
- PO-2001   |          6 | PAPER-A4 |          30 |           30 |            0
- PO-2001   |          6 | PEN-BLUE |          50 |           50 |            0
+ PO-2001   |          4 | PAPER-A4 |          30 |           30 |            0
+ PO-2001   |          4 | PEN-BLUE |          50 |           50 |            0
+(2 rows)
+
+=== 3.0 Стан ДО: рахунків за PO-2001 ще немає (очікуємо 0) ===
+ invoices 
+----------
+        0
+(1 row)
+
+ rl_paper | rl_pen 
+----------+--------
+        7 |      8
+(1 row)
+
+--- 3.1 Рахунок INV-2001: папір 30 × 150, ручки 55 × 12 (прийнято лише 50) - очікуємо INSERT 0 1, INSERT 0 2
+INSERT 0 1
+INSERT 0 2
+--- 3.2 Перевірка ціни INV-2001 - очікуємо 0 рядків з розбіжністю
+ sku | po_price | invoice_price 
+-----+----------+---------------
+(0 rows)
+
+--- 3.3 Зіставлення INV-2001: папір 30 - очікуємо 1 рядок; ручки 55 - очікуємо 0 рядків
+BEGIN
+ receipt_line_id 
+-----------------
+               7
+(1 row)
+
+ invoice_line_id 
+-----------------
+              12
+(1 row)
+
+ billed_qty | already_matched_invoice | accepted_qty | already_matched_receipt | requested 
+------------+-------------------------+--------------+-------------------------+-----------
+         30 |                       0 |           30 |                       0 |        30
+(1 row)
+
+ invoice_line_id | receipt_line_id | matched_qty 
+-----------------+-----------------+-------------
+              12 |               7 |          30
+(1 row)
+
+INSERT 0 1
+ receipt_line_id 
+-----------------
+               8
+(1 row)
+
+ invoice_line_id 
+-----------------
+              13
+(1 row)
+
+ billed_qty | already_matched_invoice | accepted_qty | already_matched_receipt | requested 
+------------+-------------------------+--------------+-------------------------+-----------
+         55 |                       0 |           50 |                       0 |        55
+(1 row)
+
+ invoice_line_id | receipt_line_id | matched_qty 
+-----------------+-----------------+-------------
+(0 rows)
+
+INSERT 0 0
+--- 3.4 Рішення: очікуємо UPDATE 1
+UPDATE 1
+--- 3.5 Знімаємо часткові зіставлення рахунку-винятку - очікуємо DELETE 1
+DELETE 1
+COMMIT
+--- 3.6 INV-2002 замінює INV-2001: папір 30 × 150, ручки 50 × 13,00 (у PO 12,00) - очікуємо INSERT 0 1, INSERT 0 2, UPDATE 1
+BEGIN
+INSERT 0 1
+INSERT 0 2
+UPDATE 1
+COMMIT
+--- 3.7 Перевірка ціни INV-2002
+   sku    | po_price | invoice_price 
+----------+----------+---------------
+ PEN-BLUE |    12.00 |         13.00
+(1 row)
+
+--- 3.8 Рішення: очікуємо UPDATE 1
+UPDATE 1
+--- 3.9 INV-2003 замінює INV-2002: очікуємо INSERT 0 1, INSERT 0 2, UPDATE 1
+BEGIN
+INSERT 0 1
+INSERT 0 2
+UPDATE 1
+COMMIT
+--- 3.10 Перевірка ціни INV-2003 - очікуємо 0 рядків
+ sku | po_price | invoice_price 
+-----+----------+---------------
+(0 rows)
+
+--- 3.11 Зіставлення INV-2003: очікуємо по 1 рядку
+BEGIN
+ receipt_line_id 
+-----------------
+               7
+(1 row)
+
+ invoice_line_id 
+-----------------
+              16
+(1 row)
+
+ billed_qty | already_matched_invoice | accepted_qty | already_matched_receipt | requested 
+------------+-------------------------+--------------+-------------------------+-----------
+         30 |                       0 |           30 |                       0 |        30
+(1 row)
+
+ invoice_line_id | receipt_line_id | matched_qty 
+-----------------+-----------------+-------------
+              16 |               7 |          30
+(1 row)
+
+INSERT 0 1
+ receipt_line_id 
+-----------------
+               8
+(1 row)
+
+ invoice_line_id 
+-----------------
+              17
+(1 row)
+
+ billed_qty | already_matched_invoice | accepted_qty | already_matched_receipt | requested 
+------------+-------------------------+--------------+-------------------------+-----------
+         50 |                       0 |           50 |                       0 |        50
+(1 row)
+
+ invoice_line_id | receipt_line_id | matched_qty 
+-----------------+-----------------+-------------
+              17 |               8 |          50
+(1 row)
+
+INSERT 0 1
+--- 3.12 Рішення: очікуємо UPDATE 1
+UPDATE 1
+COMMIT
+=== 3.13 Стан після ===
+ invoice_number |   status   | replaces |                   exception_reason                   |       decided_at       
+----------------+------------+----------+------------------------------------------------------+------------------------
+ INV-2001       | superseded |          | Ручки сині: виставлено 55, прийнято 50               | 2026-12-03 12:00:00+00
+ INV-2002       | superseded | INV-2001 | Ручки сині: ціна 13,00 замість 12,00 у PO (понад 2%) | 2026-12-04 12:00:00+00
+ INV-2003       | approved   | INV-2002 |                                                      | 2026-12-05 12:00:00+00
+(3 rows)
+
+=== 3.14 Стан після: залишок 0 ===
+   sku    | ordered_qty | accepted_qty | matched | not_matched 
+----------+-------------+--------------+---------+-------------
+ PAPER-A4 |          30 |           30 |      30 |           0
+ PEN-BLUE |          50 |           50 |      50 |           0
 (2 rows)
 
