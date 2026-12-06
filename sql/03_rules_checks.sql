@@ -85,38 +85,68 @@ RETURNING po_id, po_number, status;
 SELECT (SELECT COUNT(*) FROM receipt) AS receipts,
        (SELECT COUNT(*) FROM receipt_line) AS receipt_lines;
 
--- Створюємо тестовий документ для замовлення №1.
--- Зберігаємо його ID, щоб використати в обох перевірках.
+-- Знаходимо степлер у схваленому замовленні PO-1002.
+-- Зберігаємо обидва ID для перевірок 10–13.
 BEGIN;
 
+SELECT po.po_id AS test_po_id,
+       pl.po_line_id AS test_po_line_id
+FROM purchase_order AS po
+JOIN po_line AS pl ON pl.po_id = po.po_id
+JOIN product AS p ON p.product_id = pl.product_id
+WHERE po.po_number = 'PO-1002'
+  AND po.status = 'approved'
+  AND p.sku = 'STAPLER'
+\gset
+
+-- Створюємо один документ приймання для всіх чотирьох перевірок.
 INSERT INTO receipt (po_id, received_date)
-VALUES (1, CURRENT_DATE)
+VALUES (:test_po_id, CURRENT_DATE)
 RETURNING receipt_id AS test_receipt_id
 \gset
 
-\echo '--- 10. Прийнято -1 одиницю. Очікуємо помилку CHECK'
+\echo '--- 10. Прийнято -1. Очікуємо receipt_line_accepted_qty_nonnegative'
 SAVEPOINT test_accepted_qty;
 
-INSERT INTO receipt_line (receipt_id, po_line_id, accepted_qty, rejected_qty)
-VALUES (:test_receipt_id, 3, -1, 0);
+INSERT INTO receipt_line
+    (receipt_id, po_line_id, accepted_qty, rejected_qty, reject_reason)
+VALUES (:test_receipt_id, :test_po_line_id, -1, 1, 'Пошкодження');
 
 ROLLBACK TO SAVEPOINT test_accepted_qty;
 
-\echo '--- 11. Відхилено -1 одиницю. Очікуємо помилку CHECK'
+\echo '--- 11. Відхилено -1. Очікуємо receipt_line_rejected_qty_nonnegative'
 SAVEPOINT test_rejected_qty;
 
-INSERT INTO receipt_line (receipt_id, po_line_id, accepted_qty, rejected_qty)
-VALUES (:test_receipt_id, 3, 5, -1);
+INSERT INTO receipt_line
+    (receipt_id, po_line_id, accepted_qty, rejected_qty)
+VALUES (:test_receipt_id, :test_po_line_id, 5, -1);
 
 ROLLBACK TO SAVEPOINT test_rejected_qty;
 
--- Прибираємо тестовий документ.
+\echo '--- 12. Прийнято 0 і відхилено 0. Очікуємо receipt_line_has_units'
+SAVEPOINT test_empty_line;
+
+INSERT INTO receipt_line
+    (receipt_id, po_line_id, accepted_qty, rejected_qty)
+VALUES (:test_receipt_id, :test_po_line_id, 0, 0);
+
+ROLLBACK TO SAVEPOINT test_empty_line;
+
+\echo '--- 13. Є брак без причини. Очікуємо receipt_line_rejection_has_reason'
+SAVEPOINT test_reject_reason;
+
+INSERT INTO receipt_line
+    (receipt_id, po_line_id, accepted_qty, rejected_qty, reject_reason)
+VALUES (:test_receipt_id, :test_po_line_id, 5, 1, NULL);
+
+ROLLBACK TO SAVEPOINT test_reject_reason;
+
+-- Прибираємо тестовий документ приймання.
 ROLLBACK;
 
-\echo '=== Стан ПІСЛЯ перевірок приймання (має збігатися зі станом ДО) ==='
+\echo '=== Стан ПІСЛЯ перевірок приймання ==='
 SELECT (SELECT COUNT(*) FROM receipt) AS receipts,
        (SELECT COUNT(*) FROM receipt_line) AS receipt_lines;
-
 
 -- =====================================================================
 -- Етап 3: рахунки й зіставлення (Учасник 3)

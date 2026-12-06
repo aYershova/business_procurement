@@ -68,10 +68,14 @@ CREATE TABLE receipt_line (
     accepted_qty integer NOT NULL,
     rejected_qty integer NOT NULL DEFAULT 0,
     reject_reason varchar(200),
-    CONSTRAINT receipt_line_qty_positive 
+    CONSTRAINT receipt_line_accepted_qty_nonnegative
         CHECK (accepted_qty >= 0),
-    CONSTRAINT receipt_line_qty_nonnegative 
-        CHECK (rejected_qty >= 0)
+    CONSTRAINT receipt_line_rejected_qty_nonnegative
+        CHECK (rejected_qty >= 0),
+    CONSTRAINT receipt_line_has_units
+        CHECK (accepted_qty > 0 OR rejected_qty > 0),
+    CONSTRAINT receipt_line_rejection_has_reason
+        CHECK (rejected_qty = 0 OR NULLIF(BTRIM(reject_reason), '') IS NOT NULL)
 );
 
 
