@@ -18,7 +18,7 @@ psql:/project-sql/03_rules_checks.sql:45: ERROR:  duplicate key value violates u
 DETAIL:  Key (po_number)=(PO-1001) already exists.
 --- 5. Невідомий статус PO - очікуємо помилку purchase_order_status_chk
 psql:/project-sql/03_rules_checks.sql:48: ERROR:  new row for relation "purchase_order" violates check constraint "purchase_order_status_chk"
-DETAIL:  Failing row contains (12, PO-2001, 1, sent, 2026-12-05).
+DETAIL:  Failing row contains (12, PO-2001, 1, sent, 2026-12-06).
 --- 6. Неіснуючий постачальник - очікуємо помилку purchase_order_supplier_id_fkey
 psql:/project-sql/03_rules_checks.sql:51: ERROR:  insert or update on table "purchase_order" violates foreign key constraint "purchase_order_supplier_id_fkey"
 DETAIL:  Key (supplier_id)=(999) is not present in table "supplier".
