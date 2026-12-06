@@ -10,6 +10,7 @@ SET LOCAL lock_timeout = '3s';
 -- 1. Очистити таблиці й скинути лічильники id
 --(Додайте сюди свої таблиці через кому)
 TRUNCATE supplier, product, purchase_order, po_line, 
+         receipt, receipt_line,
          invoice, invoice_line, invoice_match 
          RESTART IDENTITY CASCADE;
 
@@ -88,6 +89,23 @@ JOIN purchase_order po ON po.po_number = v.po_number
 JOIN product p ON p.sku = v.sku;
 
 -- === Етап 2: приймання (Учасник 2) ===================================
+-- Документи приймання для трьох поставок.
+INSERT INTO receipt (po_id, received_date)
+SELECT po.po_id, v.received_date
+FROM (VALUES
+    ('PO-1010', DATE '2026-09-09'),
+    ('PO-1008', DATE '2026-10-13'),
+    ('PO-1005', DATE '2026-11-18')
+) AS v (po_number, received_date)
+JOIN purchase_order AS po ON po.po_number = v.po_number;
+
+-- У цих трьох поставках склад прийняв усі замовлені одиниці.
+INSERT INTO receipt_line (receipt_id, po_line_id, accepted_qty, rejected_qty)
+SELECT r.receipt_id, pl.po_line_id, pl.ordered_qty, 0
+FROM receipt AS r
+JOIN purchase_order AS po ON po.po_id = r.po_id
+JOIN po_line AS pl ON pl.po_id = r.po_id
+WHERE po.po_number IN ('PO-1010', 'PO-1008', 'PO-1005');
 
 -- === Етап 3: рахунки й зіставлення (Учасник 3) =======================
 -- Рахунки (шапки). Постачальника беремо з самого PO
@@ -148,6 +166,8 @@ SELECT 'reset complete' AS operation,
        (SELECT COUNT(*) FROM product)        AS products,
        (SELECT COUNT(*) FROM purchase_order) AS purchase_orders,
        (SELECT COUNT(*) FROM po_line)        AS po_lines,
+       (SELECT COUNT(*) FROM receipt)      AS receipts,
+       (SELECT COUNT(*) FROM receipt_line) AS receipt_lines,
        (SELECT COUNT(*) FROM invoice)        AS invoices,
        (SELECT COUNT(*) FROM invoice_line)   AS invoice_lines,
        (SELECT COUNT(*) FROM invoice_match)  AS invoice_matches;
