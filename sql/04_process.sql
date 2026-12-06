@@ -58,4 +58,38 @@ GROUP BY po.po_number, s.name, po.status;
 -- Як допишете своє - запустіть, щоб збереглись результати в докс.
 -- === Етап 2: приймання (Єлизавета) =================================
 
+\echo '=== 2.0 Стан ДО: для PO-2001 очікуємо 0 документів приймання ==='
+SELECT COUNT(*) AS receipts
+FROM receipt AS r
+JOIN purchase_order AS po ON po.po_id = r.po_id
+WHERE po.po_number = 'PO-2001';
+
+\echo '--- 2.1 Приймаємо всі товари за схваленим PO-2001 - очікуємо INSERT 0 2'
+
+-- Створюємо один документ приймання для всієї поставки.
+WITH new_receipt AS (
+    INSERT INTO receipt (po_id, received_date)
+    SELECT po_id, DATE '2026-12-02'
+    FROM purchase_order
+    WHERE po_number = 'PO-2001'
+      AND status = 'approved'
+    RETURNING receipt_id, po_id
+)
+-- Для кожного товару записуємо, скільки прийняли та скільки відхилили.
+INSERT INTO receipt_line (receipt_id, po_line_id, accepted_qty, rejected_qty)
+SELECT r.receipt_id, pl.po_line_id, pl.ordered_qty, 0
+FROM new_receipt AS r
+JOIN po_line AS pl ON pl.po_id = r.po_id;
+
+\echo '=== 2.2 Стан ПІСЛЯ: прийнято 30 пачок паперу і 50 ручок, браку немає ==='
+SELECT po.po_number, r.receipt_id, p.sku,
+       pl.ordered_qty, rl.accepted_qty, rl.rejected_qty
+FROM purchase_order AS po
+JOIN receipt AS r ON r.po_id = po.po_id
+JOIN receipt_line AS rl ON rl.receipt_id = r.receipt_id
+JOIN po_line AS pl ON pl.po_line_id = rl.po_line_id
+JOIN product AS p ON p.product_id = pl.product_id
+WHERE po.po_number = 'PO-2001'
+ORDER BY p.sku;
+
 -- === Етап 3: рахунок, зіставлення, рішення (Анастасія) =============
