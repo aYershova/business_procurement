@@ -130,9 +130,5 @@ CREATE TABLE invoice_match (
 );
 
 
--- === Тригери та функції для бізнес-правил ============================
-
-
-
 -- === Фінальні індекси (за результатами 07_indexes.sql) ===============
 CREATE INDEX receipt_line_po_line_idx ON receipt_line (po_line_id);

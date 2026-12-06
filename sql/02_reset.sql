@@ -9,7 +9,7 @@ BEGIN;
 SET LOCAL lock_timeout = '3s';
 
 -- 1. Очистити таблиці й скинути лічильники id
---(Додайте сюди свої таблиці через кому)
+
 TRUNCATE supplier, product, purchase_order, po_line, 
          receipt, receipt_line,
          invoice, invoice_line, invoice_match 
@@ -49,10 +49,10 @@ INSERT INTO product (sku, name, unit) VALUES
 INSERT INTO purchase_order (po_number, supplier_id, status, order_date)
 SELECT v.po_number, s.supplier_id, v.status, v.order_date::date
 FROM (VALUES
-    ('PO-1001', '31732048', 'approved', '2026-11-03'),  -- успішний сценарій
-    ('PO-1002', '31732048', 'approved', '2026-11-10'),  -- часткова поставка, брак
-    ('PO-1003', '14861116', 'approved', '2026-11-12'),  -- розходження ціни в рахунку
-    ('PO-1004', '20123316', 'draft', '2026-11-20'),  -- чернетка: приймати не можна
+    ('PO-1001', '31732048', 'approved', '2026-11-03'), 
+    ('PO-1002', '31732048', 'approved', '2026-11-10'), 
+    ('PO-1003', '14861116', 'approved', '2026-11-12'),  
+    ('PO-1004', '20123316', 'draft', '2026-11-20'), 
     ('PO-1005', '36496156', 'approved', '2026-11-14'),
     ('PO-1006', '13240447', 'approved', '2026-11-17'),
     ('PO-1007', '45962432', 'approved', '2026-11-21'),
